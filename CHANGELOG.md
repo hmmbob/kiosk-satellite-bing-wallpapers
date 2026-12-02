@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.0.6
+## 1.1.0
 
 - Use Kiosk Satellite plugin storage so downloaded photos survive updates and can be cleared in Plugin Manager. Requires Kiosk Satellite 2026.12.1 or newer.
 - Download a fresh set of photos when upgrading from 1.0.5 or earlier. Kiosk Satellite removes the previous cache with the old package.
