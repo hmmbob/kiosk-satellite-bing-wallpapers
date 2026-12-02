@@ -88,6 +88,6 @@ with tempfile.TemporaryDirectory(prefix='kiosk-plugin-') as temp:
         package.unlink()
         raise SystemExit('Plugin ZIP must be at most 4 MB')
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
-    package.with_suffix('.zip.sha256').write_text(f'{digest}  {package.name}\n')
+    package.with_suffix('.zip.sha256').write_bytes(f'{digest}  {package.name}\n'.encode('ascii'))
     (out / 'kiosk-satellite-plugin.json').write_bytes(manifest_bytes)
     print(f'Package: {package}\nSHA-256: {digest}\nSDK: {sdk_jar}')

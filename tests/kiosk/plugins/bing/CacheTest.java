@@ -82,7 +82,7 @@ final class CacheTest {
     }
     static void integration(Path temp) throws Exception {
         FakeHttp network=new FakeHttp(); Host host=new Host(temp.resolve("feed-plugin"));
-        BingPlugin plugin=new BingPlugin(network); Path cache=host.root.resolve("bing-runtime-cache");
+        BingPlugin plugin=new BingPlugin(network); Path cache=host.storage;
         plugin.start(host,settings("count",3));
         try {
             await(()->host.status.contains("3 photos available"),"initial feed available");
@@ -111,7 +111,7 @@ final class CacheTest {
             await(()->host.last().contains("No photos available"),"empty feed has a clear screen message");
         } finally { plugin.stop(); }
         FakeHttp offline=new FakeHttp(); offline.offline=true;
-        Host restarted=new Host(host.root); BingPlugin again=new BingPlugin(offline);
+        Host restarted=new Host(cache); BingPlugin again=new BingPlugin(offline);
         again.start(restarted,settings("count",3));
         try {
             await(()->restarted.last().contains("No photos available"),"fresh empty feed shows correct message after offline restart");

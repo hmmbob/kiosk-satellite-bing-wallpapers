@@ -68,11 +68,7 @@ public final class BingPlugin implements KioskPlugin {
     private void initialize(Config initial) {
         String warning=""; Cache.Snapshot snapshot=null; List<Frame> loaded=new ArrayList<>();
         try {
-            // SDK 1 has no general writable-directory API. In KS 2026.10.31 the package directory
-            // is private and writable; only packaged files/assets are verified. Cache is a sibling
-            // of assets, never an asset. It survives restarts but can be removed by a plugin update.
-            File anchor=new File(host.assetPath("cache-anchor.txt")).getCanonicalFile();
-            cache=new Cache(new File(anchor.getParentFile().getParentFile(),"bing-runtime-cache"));
+            cache=new Cache(new File(host.dataDirectory()));
             persistent=true;
         } catch(IOException|RuntimeException error) {
             try { cache=new Cache(null); } catch(IOException impossible) { throw new IllegalStateException(impossible); }
@@ -174,7 +170,11 @@ public final class BingPlugin implements KioskPlugin {
                 try {
                     byte[] bytes;
                     try { bytes=cache.get(p); } catch(IOException damaged) { bytes=null; }
-                    if(bytes==null) { bytes=Bing.download(http,p,requested); cache.put(p,bytes); }
+                    if(bytes==null) {
+                        bytes=Bing.download(http,p,requested);
+                        if(stopped) return;
+                        cache.put(p,bytes);
+                    }
                     available.add(p);
                 } catch(IOException failed) { error=failed.getMessage(); }
             }
@@ -278,6 +278,8 @@ public final class BingPlugin implements KioskPlugin {
         http.abort();
         // Stay under the KS callback deadline. Revoked host calls are also guarded above.
         if(state!=null) state.awaitTermination(500,TimeUnit.MILLISECONDS);
-        if(io!=null) io.awaitTermination(1500,TimeUnit.MILLISECONDS);
+        // KS can clear or reuse the same storage as soon as stop succeeds.
+        if(io!=null && !io.awaitTermination(1500,TimeUnit.MILLISECONDS))
+            throw new IllegalStateException("Bing cache worker did not stop");
     }
 }
