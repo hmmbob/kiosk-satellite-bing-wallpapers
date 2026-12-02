@@ -9,6 +9,7 @@ Copyright the respective Kiosk Satellite plugin SDK contributors.
 SDK and build helper sources are included in the source archive; SDK classes are
 compile-time dependencies and are not packaged in plugin.jar.
 Build helper change: javac explicitly uses UTF-8 for reproducibility on Windows.
+PluginHost.dataDirectory() declaration matches Kiosk Satellite 2026.12.1.
 
 Google Photos Screensaver for Kiosk Satellite, Coffmad and contributors
 https://github.com/Coffmad/kiosk-satellite-google-photos

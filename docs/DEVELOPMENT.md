@@ -16,11 +16,11 @@ The cache is a rolling copy of the selected feed, not a historical photo archive
 
 The initial fetch and periodic refresh can run while the screensaver is inactive. Switching between downloaded images uses no network. Failed refreshes retry after 1, 2, 4, 8, 16 and then up to 30 minutes.
 
-### Persistence compatibility
+### Plugin storage
 
-SDK 1 has no dedicated writable-cache API. The plugin obtains the verified path of its own `assets/cache-anchor.txt` and creates `bing-runtime-cache` alongside the assets directory. It never changes packaged files or adds downloaded images to the verified assets.
+The plugin stores the JPEGs and `index.bin` in the directory returned by `PluginHost.dataDirectory()`. This SDK 1 method requires Kiosk Satellite 2026.12.1, the minimum version declared in the manifest. KS retains the directory across restarts and updates and deletes it on uninstall. **Storage > Clear** stops a running plugin, empties the directory and starts it again. The I/O worker must stop before KS can clear the files or a replacement session can reuse them.
 
-This layout is compatible with the inspected KS 2026.10.31 implementation, but is an internal storage dependency rather than a guaranteed SDK storage contract. It may need updating if KS changes its installation layout. Cache normally survives app restarts; plugin updates, reinstallations or removal can clear it.
+The first upgrade from 1.0.5 or earlier downloads a fresh cache. KS removes the old package directory along with its `bing-runtime-cache`: at update time if the old package was never loaded in this process, or at the next app start otherwise. See the [package replacement](https://github.com/jxlarrea/kiosk-satellite/blob/2026.12.1/app/android/app/src/main/kotlin/me/jxl/kiosk_satellite/plugins/PluginBridge.kt#L1398-L1403) and [startup cleanup](https://github.com/jxlarrea/kiosk-satellite/blob/2026.12.1/app/android/app/src/main/kotlin/me/jxl/kiosk_satellite/plugins/PluginBridge.kt#L1217-L1225) in KS 2026.12.1.
 
 If the persistent directory cannot be created, the plugin reports that photos could not be saved and internet will be needed after a restart. Offline display then lasts only until the plugin or app restarts. If an existing cache cannot be cleaned, its error is surfaced and new disk writes are blocked. Technical causes go to diagnostic logs rather than the user status.
 

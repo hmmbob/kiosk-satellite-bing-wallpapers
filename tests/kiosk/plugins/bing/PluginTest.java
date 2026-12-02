@@ -50,13 +50,13 @@ public final class PluginTest {
         @Override public void abort() { aborted=true; blocked=false; }
     }
     static class Host implements PluginHost {
-        final Path root; final List<String> documents=new CopyOnWriteArrayList<>();
+        final Path storage; final List<String> documents=new CopyOnWriteArrayList<>();
         final Set<String> subscriptions=ConcurrentHashMap.newKeySet();
         volatile String status="",modeTitle="",modeKey=""; volatile boolean error;
-        Host(Path root) throws IOException { this.root=root; Files.createDirectories(root.resolve("assets")); Files.write(root.resolve("assets/cache-anchor.txt"),new byte[]{1}); }
+        Host(Path storage) { this.storage=storage; }
         public void showWindow(String a,String b,String c) { throw new AssertionError("No overlay"); }
         public void hideWindow() {} public void log(String message) {}
-        public String assetPath(String name) { return root.resolve("assets").resolve(name).toString(); }
+        public String dataDirectory() { return storage.toString(); }
         public void subscribe(String name) { subscriptions.add(name); }
         public void executeCommand(String name,Map<String,Object> args,CommandCallback callback) { callback.onResult(true,true,null); }
         public void publishScreensaver(String key,String title,String html) { check(html.getBytes(StandardCharsets.UTF_8).length<=Slides.LIMIT,"page within KS limit"); modeKey=key; modeTitle=title; documents.add(html); }
@@ -132,10 +132,10 @@ public final class PluginTest {
             Thread.sleep(100); network.blocked=false;
             await(()->host.status.contains("1 photo available"),"latest settings replace an in-flight request");
             check(network.images.get()==1,"obsolete request did not download unused images");
-            check(new Cache(temp.resolve("race/bing-runtime-cache").toFile()).load(new Config(settings())).photos.size()==1,"only latest requested set committed");
+            check(new Cache(host.storage.toFile()).load(new Config(settings())).photos.size()==1,"only latest requested set committed");
         } finally { plugin.stop(); }
         Host fallback=new Host(temp.resolve("memory")) {
-            @Override public String assetPath(String name) { throw new UnsupportedOperationException("No assetPath"); }
+            @Override public String dataDirectory() { throw new IllegalStateException("Cannot create plugin storage"); }
         };
         BingPlugin memory=new BingPlugin(new FakeHttp()); memory.start(fallback,settings("count",3));
         try { await(()->fallback.status.contains("Internet is needed again after a restart"),"missing writable cache has visible memory fallback"); }
@@ -175,12 +175,29 @@ public final class PluginTest {
             long stop=System.nanoTime(); plugin.stop(); check((System.nanoTime()-stop)/1000000<2500,"stop interrupts download within callback deadline");
             int count=host.documents.size(); Thread.sleep(300); check(host.documents.size()==count,"no publication after stop");
         } finally { plugin.stop(); }
-        FakeHttp offline=new FakeHttp(); offline.offline=true; Host restarted=new Host(temp.resolve("plugin")); BingPlugin again=new BingPlugin(offline);
+        FakeHttp offline=new FakeHttp(); offline.offline=true; Host restarted=new Host(host.storage); BingPlugin again=new BingPlugin(offline);
         again.start(restarted,s);
         try {
             await(()->restarted.last().contains("data:image/jpeg"),"offline restart displays persisted photo");
             String old=restarted.last(); again.execute("next",settings()); await(()->!restarted.last().equals(old),"offline restart retains multiple images");
         } finally { again.stop(); }
+
+        // Clear in KS stops the plugin, deletes its stored files and starts a fresh instance.
+        try(DirectoryStream<Path> files=Files.newDirectoryStream(host.storage)) {
+            for(Path file:files) Files.delete(file);
+        }
+        FakeHttp afterClear=new FakeHttp(); afterClear.offline=true;
+        Host cleared=new Host(host.storage); BingPlugin replacement=new BingPlugin(afterClear);
+        replacement.start(cleared,s);
+        try {
+            await(()->cleared.status.contains("Unable to update photos"),"cleared storage starts empty offline");
+            check(cleared.documents.stream().noneMatch(html->html.contains("data:image/jpeg")),"cleared photos are never published");
+            check(!Files.exists(host.storage.resolve("index.bin")),"cleared index stays absent offline");
+            afterClear.offline=false;
+            replacement.execute("refresh",settings());
+            await(()->cleared.status.contains("3 photos available"),"online refresh repopulates cleared storage");
+            check(CacheTest.jpgCount(host.storage)==3 && Files.isRegularFile(host.storage.resolve("index.bin")),"plugin storage holds the new photos and index");
+        } finally { replacement.stop(); }
     }
     public static void main(String[] args) throws Exception {
         if(args.length!=1 || !(args[0].equals("test") || args[0].equals("production"))) throw new IllegalArgumentException("Expected build identity");

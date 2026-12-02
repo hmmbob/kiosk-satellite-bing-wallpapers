@@ -6,7 +6,7 @@ Show recent Bing photos as a screensaver slideshow on your kiosk. Choose how man
 
 ## Installation
 
-Requires Android 7 or newer and [Kiosk Satellite](https://kiosksatellite.com/) with plugin support.
+Requires Android 7 or newer and [Kiosk Satellite](https://kiosksatellite.com/) 2026.12.1 or newer.
 
 ### Community Plugins (Recommended)
 
@@ -28,9 +28,7 @@ Or search for `Bing Wallpapers` in **Settings > Plugin Manager > Browse plugins*
 2. Wait until the plugin reports that photos are available.
 3. Under **Screensaver**, choose **Slideshow (Bing Wallpapers)**.
 
-KS 2026.10.33 and newer update the screensaver list automatically. On older versions, refresh the web page once if the option is missing.
-
-An internet connection is needed for the first download and after a plugin update. The plugin's settings and messages are in English. The Bing region controls the photo selection and can affect caption language.
+An internet connection is needed for the first download, including the first update from Bing Wallpapers 1.0.5 or earlier. The plugin's settings and messages are in English. The Bing region controls the photo selection and can affect caption language.
 
 ## Make it yours
 
@@ -45,7 +43,7 @@ An internet connection is needed for the first download and after a plugin updat
 | **Show caption and photo credit** | Off | Show Bing's description and credit at the bottom of the screen. |
 | **Downloaded photo width** | 1280 px | 1280 or 1920 px. Choose 1920 for larger screens; 1280 uses less data. |
 
-KS 2026.10.35 and newer let you type **Time per photo**. Older versions show a slider. Saved settings are retained on update.
+Saved settings are retained on update.
 
 KS continues to control when the screensaver starts and stops. To stop using this plugin, choose another screensaver and disable **Bing Wallpapers**.
 
@@ -55,7 +53,9 @@ The plugin downloads the photo list and images directly from `https://www.bing.c
 
 ## Saved photos
 
-Photos are saved in `bing-runtime-cache` inside the plugin's installed package directory, alongside `assets/`. KS does not yet provide a dedicated cache API, so this location depends on its current installation layout. Updates or uninstalling can clear the saved photos. If the plugin cannot create this folder, it keeps photos in memory; an internet connection is then needed again after a restart.
+Photos are saved in Kiosk Satellite's plugin storage. They survive app restarts and subsequent plugin updates. On the Bing Wallpapers page in **Settings > Plugin Manager** or Remote Admin, **Storage** shows the space used. **Clear** deletes the saved photos. If the plugin is running, it restarts and can fetch them again when Bing is reachable. Uninstalling the plugin deletes its storage.
+
+When upgrading from Bing Wallpapers 1.0.5 or earlier, the new cache starts empty. Kiosk Satellite deletes the old cache with the old package, by the next app restart if that package was loaded. If plugin storage cannot be opened, photos are kept in memory and need to be downloaded again after a restart.
 
 Photos no longer in the latest successfully retrieved feed are removed automatically. If Bing cannot be reached, the last saved photos remain available.
 
