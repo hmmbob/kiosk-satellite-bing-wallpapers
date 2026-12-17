@@ -10,8 +10,8 @@ The cache is a rolling copy of the selected feed, not a historical photo archive
 - A network error or malformed feed does **not** clear the last valid cached set. It can continue displaying offline.
 - A partially downloaded set is saved. Missing images are retried, including after an app restart.
 - On startup and reconciliation, obsolete image files and leftover `.tmp` / `.bak` files are removed. Valid recovery backups are restored before cleanup.
-- Up to **8 JPEGs**, at most **370,000 bytes each**, are retained. Normal managed storage is under **3 MB**, including the index.
-- A hard write limit of **3,395,536 bytes** (about 3.4 MB / 3.24 MiB) includes space for an atomic image write and index replacement. The cache refuses writes beyond that limit.
+- Up to **8 JPEGs**, at most **1 MiB each**, are retained. Normal managed storage is under **8.1 MiB**, including the index.
+- A hard write limit of **9,502,720 bytes** (about 9.06 MiB) includes space for an atomic image write and index replacement. The cache refuses writes beyond that limit.
 - Cleanup failures are reported and block additional cache writes, rather than allowing disk use to grow silently.
 
 The initial fetch and periodic refresh can run while the screensaver is inactive. Switching between downloaded images uses no network. Failed refreshes retry after 1, 2, 4, 8, 16 and then up to 30 minutes.
@@ -28,9 +28,16 @@ If the persistent directory cannot be created, the plugin reports that photos co
 
 The Java plugin fetches the archive and images from `https://www.bing.com`. Only that HTTPS host is allowed, including redirects. No HA credentials, tracking or analytics are used.
 
-The renderer is a self-contained HTML document with one embedded JPEG. It makes no network requests and stays within KS's 512 KiB inline-document limit. The blurred-background fit uses one CSS custom property containing the JPEG for both background layers; the rear layer is enlarged, blurred and darkened, and the front layer shows the entire sharp photo. CSS custom properties require WebView based on Chromium 49 or newer; the filter also has a prefixed declaration. Visual output and performance on individual Android 7 devices still need device testing. Captions are painted above both layers. There is no crossfade or animated zoom.
+One package registers two screensavers. They share the slideshow position, general settings, downloads and a single offline cache.
 
-At most eight compressed images are held for the slideshow, plus temporary download and rendering buffers. The plugin does not decode all of them into bitmaps at once.
+- **Slideshow** (`bing`) keeps the original WebView implementation. Each offline HTML page embeds one JPEG up to 370,000 bytes. To keep the page within the 512 KiB limit, the plugin locally recompresses or resizes larger JPEGs for WebView only. The cached original remains available to the native view.
+- **Slideshow Native** (`bing_native`) registers an Android view factory with `publishScreensaverView`. Only this view uses **Fade between photos** and **Tap for next photo** in the **Native slideshow** settings group.
+
+Changing the native touch policy re-registers the factory. Slides and layout changes update the existing view. KS owns dismissal, screen brightness and widgets. With touch enabled the plugin waits for a confirmed single tap and lets KS handle double taps.
+
+Up to eight compressed JPEGs stay in memory. A worker decodes the current photo with a pixel budget of about 2 megapixels. The optional blur uses a filtered thumbnail at most 96 px on its longest side. The previous layer stays behind the new one during the optional 600 ms fade. KS may recreate the view. On destruction its worker stops and pending work for stale photos is discarded.
+
+Device checks before release should cover portrait and landscape, all three fit modes, caption readability, fades on and off, taps and double taps, switching screensavers, screen off/on, and a restart without internet. Check low-memory devices for skipped frames and increasing memory use over repeated transitions.
 
 Bing's archive endpoint is not a guaranteed public API. Availability, regional behavior and resolution variants can change. The live endpoint returned at most eight images even when more were requested. Some regions, including nl-NL, may use international images or English descriptions.
 
@@ -44,10 +51,10 @@ Use Python 3, JDK 17 or newer, and Android SDK platform/build-tools 35. Set `JAV
 python tools/test.py
 python tools/test.py --test
 python tools/build.py --android-platform 35
-python tools/build.py --test --version 1.0.5-preview.1 --android-platform 35
+python tools/build.py --test --version 1.2.0-preview.2 --android-platform 35
 ```
 
-Tests cover parsing, image limits, escaping, cache recovery, repeated and partial feed changes, empty/malformed feeds, disk-write limits, cleanup failure, offline restart, timers, settings races, publication pacing, English messages and choices with stable stored values.
+Tests cover parsing, image limits, literal captions, cache recovery, repeated and partial feed changes, empty/malformed feeds, disk-write limits, cleanup failure, offline restart, timers, settings races, native view registration and retry pacing, English messages and choices with stable stored values.
 
 Edit settings descriptions in `kiosk-satellite-plugin.json`. Runtime messages and choice labels live in `assets/texts.json`; after editing them, run `python tools/texts.py --write`. The test and build tools check that the generated Java matches. There is one English package: KS currently has no plugin localization API.
 
@@ -59,9 +66,11 @@ python tools/test.py /path/to/temporary-smoke-output
 python tools/test.py --test /path/to/temporary-smoke-output
 ```
 
-Its downloaded photographs and HTML pages are test output and must not be included in a release.
+Its downloaded photographs and feed are test output and must not be included in a release.
 
-The production build produces the plugin ZIP, a matching manifest and SHA-256 checksum under `dist/`. Test builds use the separate ID `kiosk-satellite-bing-wallpapers-test` and name `Bing Wallpapers (Test)`, with output under `dist/test/`; they can be installed alongside production. The test screensaver title is `Slideshow (Test)`. Prerelease versions require `--test`, preventing an accidental production-identity preview. SDK classes are compile-time dependencies and are not bundled in the plugin's DEX.
+The production build produces the plugin ZIP, a matching manifest and SHA-256 checksum under `dist/`. Test builds use the separate ID `kiosk-satellite-bing-wallpapers-test` and name `Bing Wallpapers (Test)`, with output under `dist/test/`. They can be installed alongside production. Prerelease versions require `--test`, preventing an accidental production-identity preview. SDK classes are compile-time dependencies and are not bundled in the plugin's DEX.
+
+With `--test`, the titles are **Slideshow (Test)** and **Slideshow Native (Test)**. The first native-only test used `bing` for the native view. In `1.2.0-preview.2`, that key selects WebView again. After updating, select **Slideshow Native (Test)** to exercise `bing_native`.
 
 ## Publishing
 
@@ -86,4 +95,4 @@ See the [KS publication requirements](https://github.com/jxlarrea/kiosk-satellit
 
 Apache-2.0. See `LICENSE` and `assets/NOTICE.txt` for upstream notices and pinned revisions.
 
-The official KS SDK and build helpers are included in the source distribution. The small JSON reader and Base64 implementation are adapted from Coffmad's Google Photos screensaver. The existing ndesgranges/bing-wallpaper integration was consulted for market/resolution behavior; its Python code is not included.
+The official KS SDK and build helpers are included in the source distribution. The small JSON reader and WebView Base64 encoder are adapted from Coffmad's Google Photos screensaver. The existing ndesgranges/bing-wallpaper integration was consulted for market/resolution behavior; its Python code is not included.

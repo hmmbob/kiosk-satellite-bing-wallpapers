@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "kiosk-satellite-bing-wallpapers",
   "name": "Bing Wallpapers",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.1",
   "entryClass": "kiosk.plugins.bing.BingPlugin",
-  "description": "Show Bing's daily photos as a screensaver slideshow, with optional captions, adjustable timing and offline playback.",
+  "description": "Show Bing's daily photos as a WebView or native screensaver slideshow, with offline playback, optional captions and native fades.",
   "author": "hmmbob",
   "license": "Apache-2.0",
   "capabilities": [
@@ -97,6 +97,22 @@
       "group": "Slideshow",
       "description": "Choose 1920 pixels for larger screens. A smaller photo width uses less data.",
       "unit": "px"
+    },
+    {
+      "key": "fade",
+      "type": "boolean",
+      "title": "Fade between photos",
+      "default": true,
+      "group": "Native slideshow",
+      "description": "Blend photos for 600 ms. Turn off to switch instantly."
+    },
+    {
+      "key": "tapNext",
+      "type": "boolean",
+      "title": "Tap for next photo",
+      "default": false,
+      "group": "Native slideshow",
+      "description": "Tap once to advance and twice to close. When off, one tap closes the screensaver."
     }
   ],
   "commands": [
@@ -115,6 +131,9 @@
     },
     {
       "title": "Slideshow"
+    },
+    {
+      "title": "Native slideshow"
     }
   ],
   "icon": "icon.png"

@@ -10,7 +10,10 @@ import me.jxl.kiosk.plugins.PluginHost;
 /** SDK callbacks enqueue work; network I/O never holds up the slideshow or KS. */
 public final class BingPlugin implements KioskPlugin {
     static final String MODE="plugin:"+BuildIdentity.PLUGIN_ID+":bing";
+    static final String NATIVE_MODE=MODE+"_native";
     private final Http http;
+    private final WebSlides.Shrinker shrinker;
+    private ExecutorService webWorker;
     private volatile boolean stopped=true;
     private volatile Config config;
     private PluginHost host;
@@ -21,9 +24,14 @@ public final class BingPlugin implements KioskPlugin {
     // All remaining state belongs exclusively to the state executor, except cache (I/O executor).
     private Cache cache;
     private boolean persistent, initialized, loading, active, screenOn=true, viewKnown;
-    private String view, lastDocument, pendingDocument;
+    private String view;
+    private Slides slides;
+    private Boolean registeredTouch;
     private ScheduledFuture<?> pendingPublication;
     private long nextPublication;
+    private boolean webDirty, buildingWeb;
+    private String pendingHtml, lastHtml;
+    private ScheduledFuture<?> pendingWeb;
     private long stateEvent, screenEvent, nextRefresh, nextSlide;
     private int failures, position=-1;
     private List<Frame> frames=new ArrayList<>();
@@ -34,14 +42,18 @@ public final class BingPlugin implements KioskPlugin {
         Frame(Bing.Photo photo,byte[] bytes) { this.photo=photo; this.bytes=bytes; }
     }
     public BingPlugin() { this(new Http.Network()); }
-    BingPlugin(Http http) { this.http=http; }
+    BingPlugin(Http http) { this(http,PhotoBitmap::shrink); }
+    BingPlugin(Http http,WebSlides.Shrinker shrinker) { this.http=http; this.shrinker=shrinker; }
 
     @Override public void start(PluginHost host,Map<String,Object> settings) {
         this.host=host; this.config=new Config(settings); stopped=false;
+        slides=new Slides(() -> post(() -> { advance(); resetTimer(); }),texts);
         state=Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"bing-slideshow"));
+        webWorker=Executors.newSingleThreadExecutor(r -> daemon(r,"bing-web"));
         io=Executors.newSingleThreadExecutor(r -> daemon(r,"bing-download"));
         post(() -> {
-            publish(Slides.message(texts.get("loading")));
+            registerView();
+            message(texts.get("loading"));
             try { texts.choices(host); }
             catch(RuntimeException|LinkageError error) { diagnostic("Setting choices unavailable",error); }
             try {
@@ -91,7 +103,7 @@ public final class BingPlugin implements KioskPlugin {
             boolean fresh=saved!=null && saved.source.equals(config.sourceKey()) && ready.size()==saved.photos.size()
                     && age<config.hours*3600000L;
             nextRefresh=fresh?now()+config.hours*3600000L-age:0;
-            if(fresh && ready.isEmpty()) publish(Slides.message(texts.get("empty")));
+            if(fresh && ready.isEmpty()) message(texts.get("empty"));
             status(texts.ready(ready.size())+(note.isEmpty()?"":" "+note),!note.isEmpty());
             tick();
         });
@@ -101,6 +113,7 @@ public final class BingPlugin implements KioskPlugin {
         post(() -> {
             Config previous=config; config=next;
             if(!previous.sourceKey().equals(next.sourceKey()) || previous.hours!=next.hours) nextRefresh=0;
+            registerView();
             bag.clear();
             if(position>=Math.min(frames.size(),next.count)) position=0;
             render(); resetTimer(); tick();
@@ -130,9 +143,10 @@ public final class BingPlugin implements KioskPlugin {
             else if("ks.screen.state".equals(event)) { screenEvent++; screenOn=!Boolean.FALSE.equals(copy.get("on")); }
             else return;
             resetTimer();
+            flushWeb();
         });
     }
-    private boolean visible() { return active && screenOn && (!viewKnown || MODE.equals(view)); }
+    private boolean visible() { return active && screenOn && (!viewKnown || MODE.equals(view) || NATIVE_MODE.equals(view)); }
     private static long now() { return System.nanoTime()/1000000; }
     private void resetTimer() { nextSlide=now()+config.interval*1000L; }
     private void tick() {
@@ -197,12 +211,12 @@ public final class BingPlugin implements KioskPlugin {
             if(success && ready.size()==expected && problem==null) {
                 failures=0; nextRefresh=now()+requested.hours*3600000L;
                 status(texts.ready(ready.size())+(!persistent?" "+texts.get("memory"):storageProblem?" "+texts.get("storage"):""),!persistent || storageProblem);
-                if(ready.isEmpty()) publish(Slides.message(texts.get("empty")));
+                if(ready.isEmpty()) message(texts.get("empty"));
             } else {
                 long retry=Math.min(30,1L<<Math.min(failures++,5)); nextRefresh=now()+retry*60000;
                 diagnostic("Refresh incomplete: "+problem,null);
                 status(texts.get("retry",retry),true);
-                if(frames.isEmpty()) publish(Slides.message(texts.get("unavailable")));
+                if(frames.isEmpty()) message(texts.get("unavailable"));
             }
         });
     }
@@ -217,7 +231,7 @@ public final class BingPlugin implements KioskPlugin {
         String current=position>=0 && position<frames.size()?frames.get(position).photo.key:null;
         frames=new ArrayList<>(updated); position=frames.isEmpty()?-1:0; bag.clear();
         for(int i=0;i<Math.min(frames.size(),config.count);i++) if(frames.get(i).photo.key.equals(current)) position=i;
-        if(frames.isEmpty()) publish(Slides.message(texts.get("waiting")));
+        if(frames.isEmpty()) message(texts.get("waiting"));
         else render();
         resetTimer();
     }
@@ -236,32 +250,87 @@ public final class BingPlugin implements KioskPlugin {
     }
     private void render() {
         if(position<0 || position>=frames.size()) return;
-        Frame f=frames.get(position); publish(Slides.document(f.photo,f.bytes,config));
+        Frame f=frames.get(position);
+        slides.show(f.photo,f.bytes,config);
+        webChanged();
     }
-    private void publish(String html) {
-        if(stopped) return;
-        pendingDocument=html.replace("<html>","<html lang=\"en\">");
-        if(pendingPublication!=null) return;
-        flushPublication();
+    private void message(String text) {
+        slides.message(text);
+        webChanged();
     }
-    /** At most four calls in any second. Coalesce bursts and retry the latest desired page. */
-    private void flushPublication() {
-        pendingPublication=null;
-        if(stopped || pendingDocument==null) return;
-        if(pendingDocument.equals(lastDocument)) { pendingDocument=null; return; }
+    private void webChanged() {
+        webDirty=true;
+        pendingHtml=null;
+        flushWeb();
+    }
+    // Both renderers share KS's session budget. Only build the newest page, off the timer thread.
+    private void flushWeb() {
+        if(stopped || pendingWeb!=null || buildingWeb || !webDirty) return;
+        Slides.Slide slide=slides.current();
+        if(slide==null) return;
+        // Don't encode a second image at each native transition. Catch up on exit or a mode switch.
+        if(lastHtml!=null && slide.jpeg!=null && active && NATIVE_MODE.equals(view)) return;
         long delay=nextPublication-now();
-        if(delay>0) {
-            pendingPublication=state.schedule(this::flushPublication,delay,TimeUnit.MILLISECONDS); return;
+        if(delay>0) { retryWeb(delay); return; }
+        if(pendingHtml==null) {
+            buildingWeb=true;
+            webWorker.execute(() -> {
+                String page;
+                try { page=WebSlides.render(slide,shrinker); }
+                catch(RuntimeException|OutOfMemoryError error) {
+                    diagnostic("WebView photo conversion failed",error);
+                    page=WebSlides.message(texts.get("decodeError"));
+                }
+                final String ready=page;
+                post(() -> {
+                    buildingWeb=false;
+                    if(slides.current()==slide) pendingHtml=ready;
+                    flushWeb();
+                });
+            });
+            return;
         }
-        String html=pendingDocument;
+        if(!pendingHtml.equals(lastHtml)) {
+            nextPublication=now()+300;
+            try {
+                host.publishScreensaver("bing",title("mode"),pendingHtml);
+                lastHtml=pendingHtml;
+            } catch(RuntimeException error) {
+                diagnostic("Cannot publish WebView screensaver",error);
+                retryWeb(1000);
+                return;
+            }
+        }
+        pendingHtml=null;
+        webDirty=false;
+    }
+    private void retryWeb(long delay) {
+        if(!stopped) pendingWeb=state.schedule(() -> {
+            pendingWeb=null;
+            flushWeb();
+        },delay,TimeUnit.MILLISECONDS);
+    }
+    private String title(String name) { return texts.get(name)+(BuildIdentity.TEST?" (Test)":""); }
+    // A new registration rebuilds the Android view. Only changing touch policy needs one.
+    private void registerView() {
+        if(stopped || pendingPublication!=null || Boolean.valueOf(config.tapNext).equals(registeredTouch)) return;
+        long delay=nextPublication-now();
+        if(delay>0) { retryRegistration(delay); return; }
         nextPublication=now()+300;
         try {
-            host.publishScreensaver("bing",texts.get("mode")+(BuildIdentity.TEST?" (Test)":""),html);
-            lastDocument=html; pendingDocument=null;
-        } catch(RuntimeException error) {
-            diagnostic("Cannot publish screensaver",error); status(texts.get("publishError"),true);
-            if(!stopped) pendingPublication=state.schedule(this::flushPublication,1000,TimeUnit.MILLISECONDS);
+            host.publishScreensaverView("bing_native",title("nativeMode"),slides,config.tapNext);
+            registeredTouch=config.tapNext;
+        } catch(RuntimeException|LinkageError error) {
+            diagnostic("Cannot register native screensaver",error);
+            status(texts.get("publishError"),true);
+            retryRegistration(1000);
         }
+    }
+    private void retryRegistration(long delay) {
+        if(!stopped) pendingPublication=state.schedule(() -> {
+            pendingPublication=null;
+            registerView();
+        },delay,TimeUnit.MILLISECONDS);
     }
     private void diagnostic(String message,Throwable error) {
         if(stopped) return;
@@ -275,6 +344,8 @@ public final class BingPlugin implements KioskPlugin {
         stopped=true;
         if(state!=null) state.shutdownNow();
         if(io!=null) io.shutdownNow();
+        if(webWorker!=null) webWorker.shutdownNow();
+        if(slides!=null) slides.close();
         http.abort();
         // Stay under the KS callback deadline. Revoked host calls are also guarded above.
         if(state!=null) state.awaitTermination(500,TimeUnit.MILLISECONDS);

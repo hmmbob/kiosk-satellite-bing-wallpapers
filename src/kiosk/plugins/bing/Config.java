@@ -8,7 +8,7 @@ final class Config {
     static final String[] MARKETS = {"en-US", "en-GB", "nl-NL", "de-DE", "fr-FR", "en-AU", "en-CA", "ja-JP", "zh-CN"};
     final int count, interval, hours, width;
     final String market;
-    final boolean contain, blurredBackground, shuffle, caption;
+    final boolean contain, blurredBackground, shuffle, caption, fade, tapNext;
     Config(Map<String, Object> s) {
         count = number(s.get("count"), 7, 1, 8);
         interval = number(s.get("interval"), 60, 5, 3600);
@@ -18,6 +18,8 @@ final class Config {
         blurredBackground = "Blurred background".equals(s.get("fit"));
         contain = "Whole image".equals(s.get("fit")) || blurredBackground;
         shuffle = "Shuffle".equals(s.get("order"));
+        fade = !Boolean.FALSE.equals(s.get("fade"));
+        tapNext = Boolean.TRUE.equals(s.get("tapNext"));
         caption = Boolean.TRUE.equals(s.get("caption"));
     }
     String sourceKey() { return market + ":" + count + ":" + width; }

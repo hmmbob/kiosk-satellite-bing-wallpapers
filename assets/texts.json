@@ -1,6 +1,9 @@
 {
   "runtime": {
     "mode": "Slideshow",
+    "nativeMode": "Slideshow Native",
+    "hint": "Tap for next photo · Double tap to close",
+    "decodeError": "Unable to display this photo.",
     "loading": "Loading photos…",
     "empty": "No photos available. Try another Bing region or check again later.",
     "unavailable": "Unable to load photos. Check your internet connection. We’ll try again automatically.",

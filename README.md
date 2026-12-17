@@ -26,7 +26,9 @@ Or search for `Bing Wallpapers` in **Settings > Plugin Manager > Browse plugins*
 
 1. Enable **Bing Wallpapers** in Plugin Manager.
 2. Wait until the plugin reports that photos are available.
-3. Under **Screensaver**, choose **Slideshow (Bing Wallpapers)**.
+3. Under **Screensaver**, choose **Slideshow** for the original WebView slideshow or **Slideshow Native** for native Android rendering.
+
+Both options come in one plugin and share the same downloaded photos, slideshow position and general settings. You can switch between them without downloading the photos again.
 
 An internet connection is needed for the first download, including the first update from Bing Wallpapers 1.0.5 or earlier. The plugin's settings and messages are in English. The Bing region controls the photo selection and can affect caption language.
 
@@ -43,15 +45,40 @@ An internet connection is needed for the first download, including the first upd
 | **Show caption and photo credit** | Off | Show Bing's description and credit at the bottom of the screen. |
 | **Downloaded photo width** | 1280 px | 1280 or 1920 px. Choose 1920 for larger screens; 1280 uses less data. |
 
-Saved settings are retained on update.
+The **Native slideshow** settings apply only to **Slideshow Native**.
 
-KS continues to control when the screensaver starts and stops. To stop using this plugin, choose another screensaver and disable **Bing Wallpapers**.
+| Setting | Default | Options |
+| --- | --- | --- |
+| **Fade between photos** | On | Crossfade between photos over 600 ms. Turn off to switch instantly. |
+| **Tap for next photo** | Off | By default, one tap dismisses the screensaver. Turn on to advance with one tap and dismiss with a double tap. |
+
+Saved settings are retained on update. KS continues to control when the screensaver starts and stops. To stop using this plugin, choose another screensaver and disable **Bing Wallpapers**.
+
+## Dashboard button
+
+On a Home Assistant dashboard displayed in Kiosk Satellite, add a button card and paste the following YAML into its code editor. Tap to advance to the next photo or hold to check Bing for new photos. Neither action starts the screensaver.
+
+```yaml
+type: button
+name: Bing Wallpapers
+icon: mdi:image-multiple
+tap_action:
+  action: url
+  url_path: ks://plugin/kiosk-satellite-bing-wallpapers/next
+hold_action:
+  action: url
+  url_path: ks://plugin/kiosk-satellite-bing-wallpapers/refresh
+```
+
+If you installed **Bing Wallpapers (Test)** alongside the regular plugin, replace `kiosk-satellite-bing-wallpapers` with `kiosk-satellite-bing-wallpapers-test` in both [dashboard links](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/creating-plugins.md#dashboard-links) to control the test version.
 
 ## Network access
 
 The plugin downloads the photo list and images directly from `https://www.bing.com`. Requests include the selected Bing region and photo count. The plugin does not send Home Assistant data or collect analytics.
 
 ## Saved photos
+
+Both slideshows work offline after the first download. **Slideshow Native** uses the saved JPEGs up to 1 MiB each. **Slideshow** may recompress or resize larger photos locally to fit the WebView limit. The saved files stay unchanged.
 
 Photos are saved in Kiosk Satellite's plugin storage. They survive app restarts and subsequent plugin updates. On the Bing Wallpapers page in **Settings > Plugin Manager** or Remote Admin, **Storage** shows the space used. **Clear** deletes the saved photos. If the plugin is running, it restarts and can fetch them again when Bing is reachable. Uninstalling the plugin deletes its storage.
 
@@ -69,7 +96,7 @@ For local testing, download the plugin ZIP from [Releases](https://github.com/hm
 
 A production ZIP has the same identity as the GitHub installation, so switching between those requires uninstalling the existing plugin and deletes its settings.
 
-A locally built **Bing Wallpapers (Test)** ZIP has its own identity and can be installed alongside the production plugin without uninstalling it. Enable the test plugin and select the test plugin’s **Slideshow (Test)** in Screensaver. Its settings and saved photos are separate. See [developer notes](docs/DEVELOPMENT.md) for building it.
+A locally built **Bing Wallpapers (Test)** ZIP can be installed alongside the production plugin. Its settings and saved photos are separate from production. Enable it and choose **Slideshow (Test)** or **Slideshow Native (Test)** under **Screensaver**. See [developer notes](docs/DEVELOPMENT.md) for building it.
 
 ## Development and credits
 

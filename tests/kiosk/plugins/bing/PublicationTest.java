@@ -10,15 +10,23 @@ final class PublicationTest {
     static final class StrictHost extends Host {
         final Deque<Long> calls=new ArrayDeque<>();
         volatile int rejected;
-        volatile boolean rejectOnce;
+        volatile boolean rejectOnce, rejectWeb;
         StrictHost(Path path) throws IOException { super(path); }
-        @Override public synchronized void publishScreensaver(String key,String title,String html) {
+        @Override public synchronized void publishScreensaverView(String key,String title,me.jxl.kiosk.plugins.OverlayFactory factory,boolean touch) {
+            budget();
+            if(rejectOnce) { rejectOnce=false; throw new IllegalStateException("Temporary host failure"); }
+            super.publishScreensaverView(key,title,factory,touch);
+        }
+        @Override public synchronized void publishScreensaver(String key,String title,String page) {
+            budget();
+            if(rejectWeb) { rejectWeb=false; throw new IllegalStateException("Temporary HTML failure"); }
+            super.publishScreensaver(key,title,page);
+        }
+        private void budget() {
             long time=System.nanoTime();
             while(!calls.isEmpty() && time-calls.peekFirst()>=1000000000L) calls.removeFirst();
             if(calls.size()>=4) { rejected++; throw new IllegalStateException("Too many updates"); }
             calls.addLast(time);
-            if(rejectOnce) { rejectOnce=false; throw new IllegalStateException("Temporary host failure"); }
-            super.publishScreensaver(key,title,html);
         }
     }
     static void run(Path temp) throws Exception {
@@ -32,12 +40,18 @@ final class PublicationTest {
                 plugin.configure(settings("count",3,"fit",i%2==0?"Fill screen":"Whole image"));
             }
             plugin.configure(settings("count",3,"fit","Whole image","caption",true));
-            await(()->host.last().contains("object-fit:contain") && host.last().contains("&lt;credit&gt;"),"burst applies final appearance");
-            check(host.rejected==0,"bursts respect four-updates-per-second limit");
+            await(()->host.current().config.contain && host.current().text.contains("<credit>"),"burst applies final appearance");
+            check(host.registrations==1 && !host.touch,"slide changes reuse factory");
+            await(()->host.html.contains("object-fit:contain") && host.html.contains("&lt;credit&gt;"),"last HTML wins");
+            host.rejectWeb=true;
             host.rejectOnce=true;
-            plugin.configure(settings("count",3,"fit","Fill screen"));
-            await(()->host.last().contains("object-fit:cover") && !host.last().contains("&lt;credit&gt;"),"temporary publication failure retries latest page");
-            check(host.rejected==0,"retry stays within host limit");
+            plugin.configure(settings("count",3,"tapNext",true,"fade",false));
+            await(()->host.touch && !host.current().config.fade,"failed native registration retries");
+            await(()->host.html.contains("object-fit:cover") && !host.html.contains("&lt;credit&gt;"),"failed web publication retries");
+            for(int i=0;i<24;i++) plugin.configure(settings("count",3,"tapNext",i%2==1));
+            plugin.configure(settings("count",3,"tapNext",false));
+            await(()->!host.touch,"last touch policy wins");
+            check(host.rejected==0,"touch changes stay within host limit");
         } finally { plugin.stop(); }
     }
 }

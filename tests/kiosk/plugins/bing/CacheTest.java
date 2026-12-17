@@ -86,7 +86,7 @@ final class CacheTest {
         plugin.start(host,settings("count",3));
         try {
             await(()->host.status.contains("3 photos available"),"initial feed available");
-            await(()->host.last().contains("data:image/jpeg"),"initial photo displayed");
+            await(()->host.hasPhoto(),"initial photo displayed");
             plugin.onEvent("ks.screensaver.state",settings("active",false));
             String old=host.last();
             network.feed="invalid json".getBytes(StandardCharsets.UTF_8);
@@ -102,7 +102,7 @@ final class CacheTest {
             network.failImages=true; plugin.execute("refresh",settings());
             await(()->host.status.contains("Unable to update photos"),"all new image failures reported");
             check(jpgCount(cache)==0,"disappeared files deleted despite failed replacements");
-            await(()->!host.last().contains("data:image/jpeg"),"old-feed photo also removed from renderer");
+            await(()->!host.hasPhoto(),"old-feed photo also removed from renderer");
             network.failImages=false; plugin.execute("refresh",settings());
             await(()->host.status.contains("3 photos available"),"new feed fills after connection recovers");
             network.feed="{\"images\":[]}".getBytes(StandardCharsets.UTF_8); plugin.execute("refresh",settings());
