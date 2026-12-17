@@ -50,7 +50,14 @@ public final class PluginTest {
         @Override public void abort() { aborted=true; blocked=false; }
     }
     static class Host implements PluginHost {
-        final Path storage; final List<String> documents=new CopyOnWriteArrayList<>();
+        final Path storage; volatile Slides slides;
+        volatile boolean touch;
+        volatile int registrations;
+        volatile String webKey="",webTitle="",html="";
+        public void publishScreensaver(String key,String title,String html) {
+            check(html.getBytes(StandardCharsets.UTF_8).length<=WebSlides.LIMIT,"WebView size limit");
+            webKey=key; webTitle=title; this.html=html;
+        }
         final Set<String> subscriptions=ConcurrentHashMap.newKeySet();
         volatile String status="",modeTitle="",modeKey=""; volatile boolean error;
         Host(Path storage) { this.storage=storage; }
@@ -59,9 +66,16 @@ public final class PluginTest {
         public String dataDirectory() { return storage.toString(); }
         public void subscribe(String name) { subscriptions.add(name); }
         public void executeCommand(String name,Map<String,Object> args,CommandCallback callback) { callback.onResult(true,true,null); }
-        public void publishScreensaver(String key,String title,String html) { check(html.getBytes(StandardCharsets.UTF_8).length<=Slides.LIMIT,"page within KS limit"); modeKey=key; modeTitle=title; documents.add(html); }
+        public void publishScreensaverView(String key,String title,me.jxl.kiosk.plugins.OverlayFactory factory,boolean touch) {
+            modeKey=key; modeTitle=title; this.touch=touch; slides=(Slides)factory; registrations++;
+        }
         public void status(String text,boolean error) { status=text; this.error=error; }
-        String last() { return documents.isEmpty()?"":documents.get(documents.size()-1); }
+        Slides.Slide current() { return slides==null?null:slides.current(); }
+        String last() {
+            Slides.Slide slide=current();
+            return slide==null?"":slide.key==null?slide.text:slide.key;
+        }
+        boolean hasPhoto() { Slides.Slide slide=current(); return slide!=null && slide.jpeg!=null; }
     }
     static void unitTests(Path temp) throws Exception {
         Config defaults=new Config(settings());
@@ -89,26 +103,36 @@ public final class PluginTest {
             check(rejected,"untrusted network URL rejected");
         }
         AtomicInteger attempts=new AtomicInteger();
-        byte[] small=Bing.download((url,max)->image(1,attempts.incrementAndGet()==1?400000:100),photos.get(0),defaults);
+        byte[] small=Bing.download((url,max)->image(1,attempts.incrementAndGet()==1?Bing.MAX_IMAGE+1:100),photos.get(0),defaults);
         check(attempts.get()==2 && small.length==100,"oversize image retries smaller resolution");
         boolean rejected=false; try { Bing.download((url,max)->"not a jpeg".getBytes(StandardCharsets.UTF_8),photos.get(0),defaults); } catch(IOException e) { rejected=true; }
         check(rejected,"HTML response not accepted as an image");
-        for(int n=0;n<64;n++) { byte[] b=new byte[n]; new Random(n).nextBytes(b); check(Slides.base64(b).equals(Base64.getEncoder().encodeToString(b)),"base64 encoder"); }
-        String html=Slides.document(photos.get(0),image(1,Bing.MAX_IMAGE),new Config(settings("caption",true,"fit","Whole image")));
-        check(html.getBytes(StandardCharsets.UTF_8).length<Slides.LIMIT && html.contains("object-fit:contain") && html.contains("&lt;credit&gt;"),"large image and escaped caption");
-        check(!html.contains("https:") && !html.contains("<script"),"renderer needs no network or scripts");
-        String blurred=Slides.document(photos.get(0),image(1,Bing.MAX_IMAGE),new Config(settings("caption",true,"fit","Blurred background")));
-        check(blurred.getBytes(StandardCharsets.UTF_8).length<=Slides.LIMIT,"maximum image fits in blurred document");
-        check(blurred.indexOf("data:image/jpeg;base64,")>=0 && blurred.indexOf("data:image/jpeg;base64,")==blurred.lastIndexOf("data:image/jpeg;base64,"),"blurred document embeds the photo once");
-        check(blurred.contains("background-image:var(--photo)") && blurred.contains("background-size:cover") && blurred.contains("background-size:contain") && blurred.contains("-webkit-filter:blur(18px) brightness(.7)"),"blurred background and sharp contained foreground");
-        check(blurred.indexOf("class='photo'")<blurred.indexOf("<p>") && blurred.contains("&amp; &lt;credit&gt;"),"escaped caption follows photo layers");
-        check(!blurred.contains("https:") && !blurred.contains("<script"),"blurred renderer stays offline");
-        check(!Slides.document(photos.get(0),small,new Config(settings("fit","Blurred background"))).contains("<p>"),"disabled caption is omitted");
-        for(byte[] bad:new byte[][] {new byte[] {1,2}, image(1,Bing.MAX_IMAGE+1)}) {
-            boolean invalid=false; try { Slides.document(photos.get(0),bad,new Config(settings("fit","Blurred background"))); } catch(IllegalArgumentException e) { invalid=true; }
-            check(invalid,"blurred renderer rejects invalid or oversized JPEG");
+        check(defaults.fade && !defaults.tapNext,"default fade and tap policy");
+        byte[] large=image(1,Bing.MAX_IMAGE);
+        Slides.Slide slide=new Slides.Slide(photos.get(0),large,new Config(settings("caption",true,"fit","Whole image")));
+        check(slide.jpeg==large && slide.config.contain && slide.text.contains("<credit>"),"original JPEG and literal caption");
+        check(new Slides.Slide(photos.get(0),small,defaults).text.isEmpty(),"caption disabled");
+        check(Bing.download((url,max)->large,photos.get(0),defaults)==large,"native image exceeds old HTML limit");
+        for(byte[] bad:new byte[][]{null,new byte[0],image(2,Bing.MAX_IMAGE+1)}) {
+            boolean invalid=false;
+            try { new Slides.Slide(photos.get(0),bad,defaults); } catch(IllegalArgumentException ex) { invalid=true; }
+            check(invalid,"invalid or oversized JPEG rejected");
         }
-        System.out.println("Maximum JPEG test document: "+blurred.getBytes(StandardCharsets.UTF_8).length+" bytes (limit "+Slides.LIMIT+")");
+        for(int n=0;n<64;n++) {
+            byte[] data=new byte[n]; new Random(n).nextBytes(data);
+            check(WebSlides.base64(data).equals(Base64.getEncoder().encodeToString(data)),"Android 7 Base64");
+        }
+        byte[] reduced=image(9,WebSlides.MAX_JPEG);
+        Config blur=new Config(settings("caption",true,"fit","Blurred background"));
+        Slides.Slide big=new Slides.Slide(photos.get(0),large,blur);
+        String html=WebSlides.render(big,bytes->{ check(bytes==large,"shrink original"); return reduced; });
+        check(big.jpeg==large && html.contains(WebSlides.base64(reduced)),"native retains original bytes");
+        check(html.contains("class='blur'") && html.contains("&amp; &lt;credit&gt;"),"blurred, escaped WebView");
+        check(html.indexOf("data:image/jpeg")==html.lastIndexOf("data:image/jpeg") &&
+                html.getBytes(StandardCharsets.UTF_8).length<=WebSlides.LIMIT,"single embedded JPEG within limit");
+        check(!html.contains("https:") && !html.contains("<script"),"self contained");
+        check(WebSlides.render(new Slides.Slide(photos.get(0),small,defaults),
+                bytes->{throw new AssertionError("small JPEG resized");}).contains("object-fit:cover"),"direct small JPEG");
         Cache cache=new Cache(temp.resolve("cache").toFile());
         cache.commit(defaults,photos.subList(0,1),0);
         cache.put(photos.get(0),small); cache.commit(defaults,photos.subList(0,1),123);
@@ -147,8 +171,12 @@ public final class PluginTest {
         long before=System.nanoTime(); plugin.start(host,s); check((System.nanoTime()-before)/1000000<500,"start is non-blocking");
         try {
             await(()->host.status.contains("3 photos available"),"all three images downloaded");
-            await(()->host.last().contains("data:image/jpeg"),"first photo has actually been published");
-            check((testBuild?"Slideshow (Test)":"Slideshow").equals(host.modeTitle) && "bing".equals(host.modeKey),"build publishes the expected title and stable mode key");
+            await(()->host.hasPhoto(),"first photo has actually been published");
+            String suffix=testBuild?" (Test)":"";
+            await(()->host.html.contains("data:image/jpeg"),"WebView has a photo");
+            check(("Slideshow"+suffix).equals(host.webTitle) && "bing".equals(host.webKey),"original WebView key retained");
+            check(("Slideshow Native"+suffix).equals(host.modeTitle) && "bing_native".equals(host.modeKey),"distinct native mode");
+            check(BingPlugin.NATIVE_MODE.equals(BingPlugin.MODE+"_native"),"native runtime ID");
             check(BingPlugin.MODE.equals(testBuild?"plugin:kiosk-satellite-bing-wallpapers-test:bing":"plugin:kiosk-satellite-bing-wallpapers:bing"),"runtime mode matches the installed build identity");
             check(network.images.get()==3,"initial prefetch stores every photo");
             check(host.subscriptions.size()==3,"host state subscriptions");
@@ -160,25 +188,34 @@ public final class PluginTest {
             await(()->host.error && host.status.contains("Unable to update photos"),"offline refresh reports useful error");
             plugin.execute("next",settings()); await(()->!host.last().equals(off),"offline next photo uses cache");
             plugin.configure(settings("count",3,"interval",5,"fit","Whole image","caption",true));
-            await(()->host.last().contains("object-fit:contain") && host.last().contains("&lt;credit&gt;"),"settings redraw current photo");
+            await(()->host.current().config.contain && host.current().text.contains("<credit>"),"settings redraw current photo");
             int downloads=network.images.get();
             plugin.configure(settings("count",3,"interval",5,"fit","Blurred background","caption",true));
-            await(()->host.last().contains("class='blur'") && host.last().contains("&lt;credit&gt;"),"blurred setting redraws current photo");
+            await(()->host.current().config.blurredBackground && host.current().text.contains("<credit>"),"blurred setting redraws current photo");
             check(network.images.get()==downloads,"switching fit uses the cached photo");
             plugin.onEvent("ks.screen.state",settings("on",true));
             plugin.onEvent("ks.screensaver.view",settings("view",testBuild?"plugin:kiosk-satellite-bing-wallpapers:bing":"plugin:kiosk-satellite-bing-wallpapers-test:bing")); Thread.sleep(200);
             String clock=host.last(); Thread.sleep(5500); check(host.last().equals(clock),"other build screensaver mode pauses slideshow");
             plugin.onEvent("ks.screensaver.view",settings("view",BingPlugin.MODE));
             await(()->!host.last().equals(clock),"returning to Bing resumes after interval");
+            await(()->host.html.contains(WebSlides.base64(host.current().jpeg)),"WebView follows timer");
+            plugin.onEvent("ks.screensaver.view",settings("view",BingPlugin.NATIVE_MODE));
+            String nativeFirst=host.last(), inactivePage=host.html;
+            await(()->!host.last().equals(nativeFirst),"native timer advances");
+            check(host.html.equals(inactivePage),"no hidden WebView rebuild on native transition");
+            plugin.onEvent("ks.screensaver.view",settings("view",BingPlugin.MODE));
+            await(()->host.html.contains(WebSlides.base64(host.current().jpeg)),"switch restores same frame");
+            check(network.images.get()==downloads,"both modes share offline cache");
             network.offline=false; network.blocked=true; plugin.execute("refresh",settings());
             await(()->network.archives.get()>=3,"network request running");
             long stop=System.nanoTime(); plugin.stop(); check((System.nanoTime()-stop)/1000000<2500,"stop interrupts download within callback deadline");
-            int count=host.documents.size(); Thread.sleep(300); check(host.documents.size()==count,"no publication after stop");
+            int count=host.registrations; Thread.sleep(300); check(host.registrations==count,"no publication after stop");
         } finally { plugin.stop(); }
         FakeHttp offline=new FakeHttp(); offline.offline=true; Host restarted=new Host(host.storage); BingPlugin again=new BingPlugin(offline);
         again.start(restarted,s);
         try {
-            await(()->restarted.last().contains("data:image/jpeg"),"offline restart displays persisted photo");
+            await(()->restarted.hasPhoto(),"offline restart displays persisted photo");
+            await(()->restarted.html.contains("data:image/jpeg"),"offline WebView available after restart");
             String old=restarted.last(); again.execute("next",settings()); await(()->!restarted.last().equals(old),"offline restart retains multiple images");
         } finally { again.stop(); }
 
@@ -191,7 +228,7 @@ public final class PluginTest {
         replacement.start(cleared,s);
         try {
             await(()->cleared.status.contains("Unable to update photos"),"cleared storage starts empty offline");
-            check(cleared.documents.stream().noneMatch(html->html.contains("data:image/jpeg")),"cleared photos are never published");
+            check(!cleared.hasPhoto(),"cleared photos are never published");
             check(!Files.exists(host.storage.resolve("index.bin")),"cleared index stays absent offline");
             afterClear.offline=false;
             replacement.execute("refresh",settings());

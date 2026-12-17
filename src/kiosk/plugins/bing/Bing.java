@@ -7,7 +7,7 @@ import java.security.MessageDigest;
 import java.util.*;
 
 final class Bing {
-    static final int MAX_IMAGE = 370000;
+    static final int MAX_IMAGE = 1024 * 1024;
     static final class Photo {
         final String base, date, caption, key;
         Photo(String base, String date, String caption, int width) {
@@ -51,7 +51,7 @@ final class Bing {
                 byte[] bytes = http.get("https://www.bing.com" + p.base + "_" + size + ".jpg", 4 * 1024 * 1024);
                 if (!jpeg(bytes)) throw new IOException("Bing did not return a JPEG");
                 if (bytes.length <= MAX_IMAGE) return bytes;
-                last = new IOException("Image too large for KS");
+                last = new IOException("Image exceeds cache limit");
             } catch (IOException error) {
                 if (Thread.currentThread().isInterrupted()) throw error;
                 last = error;

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.2.0
+
+- Choose **Slideshow** for the original WebView renderer or **Slideshow Native** for Android rendering. Existing screensaver selections and schedules keep using **Slideshow**. Both share settings, slideshow position, downloads and one offline cache.
+- Add two native-only settings. The 600 ms crossfade is on by default. Enable **Tap for next photo** to advance with one tap and close with two. One tap closes the screensaver by default.
+- Cache JPEGs up to 1 MiB each for native rendering. Recompress or resize larger photos locally for WebView to keep each embedded JPEG within 370,000 bytes and its page within 512 KiB. Allow about 9.1 MiB for cache writes.
+- Document dashboard buttons for Next photo and Check for new photos.
+
 ## 1.1.0
 
 - Use Kiosk Satellite plugin storage so downloaded photos survive updates and can be cleared in Plugin Manager. Requires Kiosk Satellite 2026.12.1 or newer.
