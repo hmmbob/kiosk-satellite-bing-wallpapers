@@ -8,7 +8,7 @@ final class Config {
     static final String[] MARKETS = {"en-US", "en-GB", "nl-NL", "de-DE", "fr-FR", "en-AU", "en-CA", "ja-JP", "zh-CN"};
     final int count, interval, hours, width;
     final String market;
-    final boolean contain, blurredBackground, shuffle, caption, fade, tapNext;
+    final boolean contain, blurredBackground, shuffle, caption, fade, tapNext, swipe;
     Config(Map<String, Object> s) {
         count = number(s.get("count"), 7, 1, 8);
         interval = number(s.get("interval"), 60, 5, 3600);
@@ -20,8 +20,10 @@ final class Config {
         shuffle = "Shuffle".equals(s.get("order"));
         fade = !Boolean.FALSE.equals(s.get("fade"));
         tapNext = Boolean.TRUE.equals(s.get("tapNext"));
+        swipe = Boolean.TRUE.equals(s.get("swipe"));
         caption = Boolean.TRUE.equals(s.get("caption"));
     }
+    boolean touch() { return tapNext || swipe; }
     String sourceKey() { return market + ":" + count + ":" + width; }
     private static int number(Object value, int fallback, int min, int max) {
         double n = value instanceof Number ? ((Number)value).doubleValue() : fallback;

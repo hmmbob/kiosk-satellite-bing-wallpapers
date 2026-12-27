@@ -33,10 +33,9 @@ public final class BingPlugin implements KioskPlugin {
     private String pendingHtml, lastHtml;
     private ScheduledFuture<?> pendingWeb;
     private long stateEvent, screenEvent, nextRefresh, nextSlide;
-    private int failures, position=-1;
+    private int failures;
     private List<Frame> frames=new ArrayList<>();
-    private final List<Integer> bag=new ArrayList<>();
-    private final Random random=new Random();
+    private final PhotoOrder order=new PhotoOrder();
     private static final class Frame {
         final Bing.Photo photo; final byte[] bytes;
         Frame(Bing.Photo photo,byte[] bytes) { this.photo=photo; this.bytes=bytes; }
@@ -47,7 +46,7 @@ public final class BingPlugin implements KioskPlugin {
 
     @Override public void start(PluginHost host,Map<String,Object> settings) {
         this.host=host; this.config=new Config(settings); stopped=false;
-        slides=new Slides(() -> post(() -> { advance(); resetTimer(); }),texts);
+        slides=new Slides(direction -> post(() -> step(direction)),texts);
         state=Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"bing-slideshow"));
         webWorker=Executors.newSingleThreadExecutor(r -> daemon(r,"bing-web"));
         io=Executors.newSingleThreadExecutor(r -> daemon(r,"bing-download"));
@@ -66,6 +65,9 @@ public final class BingPlugin implements KioskPlugin {
                     if(ok && screenEvent==initialScreen) { screenOn=!Boolean.FALSE.equals(data); resetTimer(); }
                 }));
             } catch(RuntimeException error) { diagnostic("State events unavailable",error); status(texts.get("stateError"),true); }
+            try { host.subscribe("screensaver.slide"); }
+            catch(IllegalArgumentException olderHost) { /* KS before 2026.12.34 */ }
+            catch(RuntimeException error) { diagnostic("Slide buttons unavailable",error); }
             Config initial=config;
             io.execute(() -> initialize(initial));
         });
@@ -114,13 +116,13 @@ public final class BingPlugin implements KioskPlugin {
             Config previous=config; config=next;
             if(!previous.sourceKey().equals(next.sourceKey()) || previous.hours!=next.hours) nextRefresh=0;
             registerView();
-            bag.clear();
-            if(position>=Math.min(frames.size(),next.count)) position=0;
+            updateOrder();
             render(); resetTimer(); tick();
         });
     }
     @Override public void execute(String command,Map<String,Object> args) {
-        if("next".equals(command)) post(() -> { advance(); resetTimer(); });
+        if("next".equals(command)) post(() -> step(1));
+        else if("previous".equals(command)) post(() -> step(-1));
         else if("refresh".equals(command)) post(() -> { nextRefresh=0; tick(); });
         else throw new IllegalArgumentException("Unknown command: "+command);
     }
@@ -138,6 +140,13 @@ public final class BingPlugin implements KioskPlugin {
                 }
                 return;
             }
+            if("ks.screensaver.slide".equals(event)) {
+                // KS delivers these only to the plugin currently on screen.
+                Object direction=copy.get("direction");
+                if("next".equals(direction)) step(1);
+                else if("previous".equals(direction)) step(-1);
+                return;
+            }
             if("ks.screensaver.state".equals(event)) { stateEvent++; active=Boolean.TRUE.equals(copy.get("active")); }
             else if("ks.screensaver.view".equals(event)) { viewKnown=true; view=copy.get("view") instanceof String?(String)copy.get("view"):null; }
             else if("ks.screen.state".equals(event)) { screenEvent++; screenOn=!Boolean.FALSE.equals(copy.get("on")); }
@@ -152,7 +161,7 @@ public final class BingPlugin implements KioskPlugin {
     private void tick() {
         if(stopped || !initialized) return;
         long time=now();
-        if(visible() && frames.size()>1 && time>=nextSlide) { advance(); resetTimer(); }
+        if(visible() && frames.size()>1 && time>=nextSlide) step(1);
         if(!loading && time>=nextRefresh) {
             loading=true;
             Config requested=config;
@@ -228,27 +237,23 @@ public final class BingPlugin implements KioskPlugin {
         if(retained.size()!=frames.size()) install(retained);
     }
     private void install(List<Frame> updated) {
-        String current=position>=0 && position<frames.size()?frames.get(position).photo.key:null;
-        frames=new ArrayList<>(updated); position=frames.isEmpty()?-1:0; bag.clear();
-        for(int i=0;i<Math.min(frames.size(),config.count);i++) if(frames.get(i).photo.key.equals(current)) position=i;
+        frames=new ArrayList<>(updated);
+        updateOrder();
         if(frames.isEmpty()) message(texts.get("waiting"));
         else render();
         resetTimer();
     }
-    private void advance() {
-        int count=Math.min(frames.size(),config.count);
-        if(count==0) return;
-        if(!config.shuffle) position=(position+1)%count;
-        else {
-            if(bag.isEmpty()) {
-                for(int i=0;i<count;i++) if(i!=position) bag.add(i);
-                Collections.shuffle(bag,random);
-            }
-            if(!bag.isEmpty()) position=bag.remove(bag.size()-1);
-        }
-        render();
+    private void updateOrder() {
+        List<String> keys=new ArrayList<>();
+        for(int i=0;i<Math.min(frames.size(),config.count);i++) keys.add(frames.get(i).photo.key);
+        order.update(keys,config.shuffle);
+    }
+    private void step(int direction) {
+        if(order.step(direction)) render();
+        resetTimer();
     }
     private void render() {
+        int position=order.position();
         if(position<0 || position>=frames.size()) return;
         Frame f=frames.get(position);
         slides.show(f.photo,f.bytes,config);
@@ -313,13 +318,13 @@ public final class BingPlugin implements KioskPlugin {
     private String title(String name) { return texts.get(name)+(BuildIdentity.TEST?" (Test)":""); }
     // A new registration rebuilds the Android view. Only changing touch policy needs one.
     private void registerView() {
-        if(stopped || pendingPublication!=null || Boolean.valueOf(config.tapNext).equals(registeredTouch)) return;
+        if(stopped || pendingPublication!=null || Boolean.valueOf(config.touch()).equals(registeredTouch)) return;
         long delay=nextPublication-now();
         if(delay>0) { retryRegistration(delay); return; }
         nextPublication=now()+300;
         try {
-            host.publishScreensaverView("bing_native",title("nativeMode"),slides,config.tapNext);
-            registeredTouch=config.tapNext;
+            host.publishScreensaverView("bing_native",title("nativeMode"),slides,config.touch());
+            registeredTouch=config.touch();
         } catch(RuntimeException|LinkageError error) {
             diagnostic("Cannot register native screensaver",error);
             status(texts.get("publishError"),true);

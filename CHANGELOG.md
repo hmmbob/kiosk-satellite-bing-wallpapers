@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.3.0
+
+- Control either slideshow with the Home Assistant next and previous slide buttons or the KS remote API on Kiosk Satellite 2026.12.34 and newer.
+- Add the `previous` plugin command alongside `next` and `refresh`. Random order remembers up to 64 steps and replays them when you go forward again.
+- Enable **Swipe between photos** in Slideshow Native to swipe left for next or right for previous. This is off by default and independent of **Tap for next photo**. Double tap to close when either is on.
+- Keep the same permissions, settings, screensaver IDs and minimum KS version (2026.12.1). On older versions up to 2026.12.33, two quick swipes can dismiss the screensaver.
+
 ## 1.2.0
 
 - Choose **Slideshow** for the original WebView renderer or **Slideshow Native** for Android rendering. Existing screensaver selections and schedules keep using **Slideshow**. Both share settings, slideshow position, downloads and one offline cache.

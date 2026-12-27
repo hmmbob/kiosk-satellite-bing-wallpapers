@@ -50,13 +50,22 @@ The **Native slideshow** settings apply only to **Slideshow Native**.
 | Setting | Default | Options |
 | --- | --- | --- |
 | **Fade between photos** | On | Crossfade between photos over 600 ms. Turn off to switch instantly. |
-| **Tap for next photo** | Off | By default, one tap dismisses the screensaver. Turn on to advance with one tap and dismiss with a double tap. |
+| **Tap for next photo** | Off | Tap once to advance to the next photo. |
+| **Swipe between photos** | Off | Swipe left for the next photo or right for the previous one. |
+
+With both controls off, tap once to close the screensaver. With either control on, double tap to close. If only swiping is on, a single tap does nothing. On KS versions before 2026.12.34, two quick swipes can also close the screensaver.
 
 Saved settings are retained on update. KS continues to control when the screensaver starts and stops. To stop using this plugin, choose another screensaver and disable **Bing Wallpapers**.
 
-## Dashboard button
+## Photo controls
 
-On a Home Assistant dashboard displayed in Kiosk Satellite, add a button card and paste the following YAML into its code editor. Tap to advance to the next photo or hold to check Bing for new photos. Neither action starts the screensaver.
+On KS 2026.12.34 or newer, use the kiosk's **Screensaver next slide** and **Screensaver previous slide** buttons in Home Assistant while either Bing slideshow is on screen. The remote API commands `nextScreensaverSlide` and `previousScreensaverSlide` work too. Each step restarts the display timer.
+
+**Newest first** wraps around at both ends. With **Random order**, Previous retraces up to 64 steps in the current plugin session. At the start of the history, Previous stays on the current photo. Going forward again follows the same photos before resuming random playback. Both slideshows share this history.
+
+### Dashboard button
+
+The plugin's own commands work on all supported KS versions. On a Home Assistant dashboard displayed in Kiosk Satellite, add a button card and paste the following YAML into its code editor. Tap for the next photo, double tap for the previous photo or hold to check Bing for new photos. None of these actions starts the screensaver.
 
 ```yaml
 type: button
@@ -65,12 +74,15 @@ icon: mdi:image-multiple
 tap_action:
   action: url
   url_path: ks://plugin/kiosk-satellite-bing-wallpapers/next
+double_tap_action:
+  action: url
+  url_path: ks://plugin/kiosk-satellite-bing-wallpapers/previous
 hold_action:
   action: url
   url_path: ks://plugin/kiosk-satellite-bing-wallpapers/refresh
 ```
 
-If you installed **Bing Wallpapers (Test)** alongside the regular plugin, replace `kiosk-satellite-bing-wallpapers` with `kiosk-satellite-bing-wallpapers-test` in both [dashboard links](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/creating-plugins.md#dashboard-links) to control the test version.
+If you installed **Bing Wallpapers (Test)** alongside the regular plugin, replace `kiosk-satellite-bing-wallpapers` with `kiosk-satellite-bing-wallpapers-test` in all three [dashboard links](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/creating-plugins.md#dashboard-links) to control the test version.
 
 ## Network access
 

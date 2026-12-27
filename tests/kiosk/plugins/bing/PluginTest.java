@@ -107,7 +107,7 @@ public final class PluginTest {
         check(attempts.get()==2 && small.length==100,"oversize image retries smaller resolution");
         boolean rejected=false; try { Bing.download((url,max)->"not a jpeg".getBytes(StandardCharsets.UTF_8),photos.get(0),defaults); } catch(IOException e) { rejected=true; }
         check(rejected,"HTML response not accepted as an image");
-        check(defaults.fade && !defaults.tapNext,"default fade and tap policy");
+        check(defaults.fade && !defaults.tapNext && !defaults.swipe && !defaults.touch(),"default fade and touch policy");
         byte[] large=image(1,Bing.MAX_IMAGE);
         Slides.Slide slide=new Slides.Slide(photos.get(0),large,new Config(settings("caption",true,"fit","Whole image")));
         check(slide.jpeg==large && slide.config.contain && slide.text.contains("<credit>"),"original JPEG and literal caption");
@@ -179,7 +179,7 @@ public final class PluginTest {
             check(BingPlugin.NATIVE_MODE.equals(BingPlugin.MODE+"_native"),"native runtime ID");
             check(BingPlugin.MODE.equals(testBuild?"plugin:kiosk-satellite-bing-wallpapers-test:bing":"plugin:kiosk-satellite-bing-wallpapers:bing"),"runtime mode matches the installed build identity");
             check(network.images.get()==3,"initial prefetch stores every photo");
-            check(host.subscriptions.size()==3,"host state subscriptions");
+            check(host.subscriptions.equals(new HashSet<>(Arrays.asList("screensaver.state","screensaver.view","screen.state","screensaver.slide"))),"host subscriptions");
             String first=host.last(); await(()->!host.last().equals(first),"timer advances without another download");
             check(network.images.get()==3,"slideshow uses local images");
             plugin.onEvent("ks.screen.state",settings("on",false)); Thread.sleep(200);
@@ -240,7 +240,7 @@ public final class PluginTest {
         if(args.length!=1 || !(args[0].equals("test") || args[0].equals("production"))) throw new IllegalArgumentException("Expected build identity");
         testBuild=args[0].equals("test");
         Path temp=Files.createTempDirectory("bing-test-cache-");
-        try { unitTests(temp); lifecycle(temp); configurationRace(temp); CacheTest.run(temp); PublicationTest.run(temp); TextsTest.run(temp); System.out.println("PASS: "+assertions+" assertions (archive, bounds, rendering, disk cache, timing, offline, lifecycle, settings races, feed reconciliation, publication pacing, English texts)"); }
+        try { unitTests(temp); NavigationTest.run(temp); lifecycle(temp); configurationRace(temp); CacheTest.run(temp); PublicationTest.run(temp); TextsTest.run(temp); System.out.println("PASS: "+assertions+" assertions (navigation, swipes, archive, bounds, rendering, disk cache, timing, offline, lifecycle, settings races, feed reconciliation, publication pacing, English texts)"); }
         finally { try(java.util.stream.Stream<Path> paths=Files.walk(temp)) { paths.sorted(Comparator.reverseOrder()).forEach(p->{try {Files.delete(p);}catch(IOException e){throw new UncheckedIOException(e);}}); } }
     }
 }

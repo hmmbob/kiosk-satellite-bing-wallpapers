@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "kiosk-satellite-bing-wallpapers",
   "name": "Bing Wallpapers",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.1",
@@ -112,13 +112,25 @@
       "title": "Tap for next photo",
       "default": false,
       "group": "Native slideshow",
-      "description": "Tap once to advance and twice to close. When off, one tap closes the screensaver."
+      "description": "Tap once to advance. Double tap to close when either tap or swipe navigation is on."
+    },
+    {
+      "key": "swipe",
+      "type": "boolean",
+      "title": "Swipe between photos",
+      "default": false,
+      "group": "Native slideshow",
+      "description": "Swipe left for next, right for previous. Double tap to close. On KS before 2026.12.34, two quick swipes can close the screensaver."
     }
   ],
   "commands": [
     {
       "id": "next",
       "title": "Next photo"
+    },
+    {
+      "id": "previous",
+      "title": "Previous photo"
     },
     {
       "id": "refresh",
