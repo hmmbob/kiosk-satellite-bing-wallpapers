@@ -7,6 +7,7 @@ import me.jxl.kiosk.plugins.KsTheme;
 import me.jxl.kiosk.plugins.OverlayFactory;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /** Session factory. A view can be recreated after rotation or while changing touch policy. */
 final class Slides implements OverlayFactory {
@@ -21,13 +22,13 @@ final class Slides implements OverlayFactory {
             text=config.caption?photo.caption:"";
         }
     }
-    private final Runnable next;
+    private final IntConsumer step;
     private final Texts texts;
     private final List<SlideView> views=new ArrayList<>();
     private volatile Slide current;
     private boolean closed;
 
-    Slides(Runnable next,Texts texts) { this.next=next; this.texts=texts; }
+    Slides(IntConsumer step,Texts texts) { this.step=step; this.texts=texts; }
     Slide current() { return current; }
     void message(String text) { update(new Slide(text)); }
     void show(Bing.Photo photo,byte[] jpeg,Config config) { update(new Slide(photo,jpeg,config)); }
@@ -37,7 +38,7 @@ final class Slides implements OverlayFactory {
         for(SlideView view:views) view.requestUpdate();
     }
     @Override public synchronized View create(Context context,KsTheme theme) {
-        SlideView view=new SlideView(context,this,next,texts);
+        SlideView view=new SlideView(context,this,step,texts);
         if(closed) view.dispose();
         else { views.add(view); view.requestUpdate(); }
         return view;

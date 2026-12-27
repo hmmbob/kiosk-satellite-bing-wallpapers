@@ -11,6 +11,16 @@ MANIFEST = ROOT / 'kiosk-satellite-plugin.json'
 
 
 class BuildIdentityTest(unittest.TestCase):
+    def test_navigation_keeps_permissions_and_legacy_defaults(self):
+        manifest = json.loads(build_manifest(MANIFEST))
+        self.assertEqual(set(manifest['capabilities']), {'screensaver', 'host.read'})
+        self.assertEqual((manifest['minAndroidSdk'], manifest['apiVersion'], manifest['minAppVersion']),
+                         (24, 1, '2026.12.1'))
+        self.assertEqual({cmd['id'] for cmd in manifest['commands']}, {'next', 'previous', 'refresh'})
+        defaults = {setting['key']: setting['default'] for setting in manifest['settings']}
+        self.assertIs(defaults['swipe'], False)
+        self.assertIs(defaults['tapNext'], False)
+
     def test_production_identity_matches_source_and_manifest(self):
         manifest = json.loads(identity_manifest(build_manifest(MANIFEST), False))
         source = (ROOT / 'src/kiosk/plugins/bing/BuildIdentity.java').read_text(encoding='utf-8')

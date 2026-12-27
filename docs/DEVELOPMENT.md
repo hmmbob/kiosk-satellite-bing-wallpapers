@@ -31,9 +31,13 @@ The Java plugin fetches the archive and images from `https://www.bing.com`. Only
 One package registers two screensavers. They share the slideshow position, general settings, downloads and a single offline cache.
 
 - **Slideshow** (`bing`) keeps the original WebView implementation. Each offline HTML page embeds one JPEG up to 370,000 bytes. To keep the page within the 512 KiB limit, the plugin locally recompresses or resizes larger JPEGs for WebView only. The cached original remains available to the native view.
-- **Slideshow Native** (`bing_native`) registers an Android view factory with `publishScreensaverView`. Only this view uses **Fade between photos** and **Tap for next photo** in the **Native slideshow** settings group.
+- **Slideshow Native** (`bing_native`) registers an Android view factory with `publishScreensaverView`. Only this view uses **Fade between photos**, **Tap for next photo** and **Swipe between photos** in the **Native slideshow** settings group.
 
-Changing the native touch policy re-registers the factory. Slides and layout changes update the existing view. KS owns dismissal, screen brightness and widgets. With touch enabled the plugin waits for a confirmed single tap and lets KS handle double taps.
+The factory requests touch when either gesture is enabled. Only switching touch on or off re-registers it. KS handles dismissal, brightness and widgets. Single taps wait for confirmation. A horizontal drag of at least 48 dp and at least 1.5 times the vertical distance steps once on release. Cancelled and multi-touch swipes are ignored. KS before 2026.12.34 can treat two quick swipes as a double tap.
+
+The timer, gestures, `next` and `previous` commands and [KS slide events](https://github.com/jxlarrea/kiosk-satellite-plugins/blob/main/docs/screensavers.md#step-slides) all step the same order on the state thread and restart the timer. The optional `screensaver.slide` subscription uses the existing `host.read` capability. Earlier hosts reject it with `IllegalArgumentException`. Keep that subscription isolated from startup state queries.
+
+Random playback remembers up to 64 steps by photo key in memory. Refreshes remove unavailable keys and preserve the current photo where possible. Changing the order or restarting the plugin clears the history. No extra JPEGs or cache files are stored.
 
 Up to eight compressed JPEGs stay in memory. A worker decodes the current photo with a pixel budget of about 2 megapixels. The optional blur uses a filtered thumbnail at most 96 px on its longest side. The previous layer stays behind the new one during the optional 600 ms fade. KS may recreate the view. On destruction its worker stops and pending work for stale photos is discarded.
 
@@ -51,10 +55,12 @@ Use Python 3, JDK 17 or newer, and Android SDK platform/build-tools 35. Set `JAV
 python tools/test.py
 python tools/test.py --test
 python tools/build.py --android-platform 35
-python tools/build.py --test --version 1.2.0-preview.2 --android-platform 35
+python tools/build.py --test --android-platform 35
 ```
 
-Tests cover parsing, image limits, literal captions, cache recovery, repeated and partial feed changes, empty/malformed feeds, disk-write limits, cleanup failure, offline restart, timers, settings races, native view registration and retry pacing, English messages and choices with stable stored values.
+Tests cover parsing, image limits, literal captions, cache recovery, repeated and partial feed changes, empty/malformed feeds, disk-write limits, cleanup failure, offline restart, timers, settings races, native view registration and retry pacing, English messages and choices with stable stored values. Navigation tests cover both directions, random history, swipe thresholds, touch settings and hosts with and without slide events.
+
+On a device, try all four combinations of tap and swipe. Verify that a swipe changes only one photo, double tapping closes the interactive view, and rapid swipes stay open on KS 2026.12.34 or newer. Try both Home Assistant slide buttons in both renderers and verify that the next automatic change waits a full interval.
 
 Edit settings descriptions in `kiosk-satellite-plugin.json`. Runtime messages and choice labels live in `assets/texts.json`; after editing them, run `python tools/texts.py --write`. The test and build tools check that the generated Java matches. There is one English package: KS currently has no plugin localization API.
 

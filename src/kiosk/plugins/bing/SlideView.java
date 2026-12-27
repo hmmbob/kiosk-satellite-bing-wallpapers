@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.view.*;
 import android.widget.*;
 import java.util.concurrent.*;
+import java.util.function.IntConsumer;
 
 /** Created and disposed by KS on the UI thread. Only the visible view decodes JPEGs. */
 final class SlideView extends FrameLayout {
@@ -18,23 +19,25 @@ final class SlideView extends FrameLayout {
     private final Runnable refresh=this::refresh;
     private final TextView label, hint;
     private final GestureDetector taps;
+    private final Swipe swipe;
+    private final IntConsumer step;
     private final Runnable hideHint;
-    private boolean disposed, touch;
+    private boolean disposed, tapNext, swipeEnabled;
     private Slides.Slide pending;
     private FrameLayout layer;
     private String key;
 
-    SlideView(Context context,Slides slides,Runnable next,Texts texts) {
+    SlideView(Context context,Slides slides,IntConsumer step,Texts texts) {
         super(context);
-        this.slides=slides; this.texts=texts;
+        this.slides=slides; this.texts=texts; this.step=step;
+        swipe=new Swipe(getResources().getDisplayMetrics().density);
         setBackgroundColor(Color.BLACK);
         label=label(16);
         hint=label(14);
-        hint.setText(texts.get("hint"));
         hideHint=() -> hint.setVisibility(GONE);
         addView(label,new LayoutParams(MATCH,WRAP,Gravity.BOTTOM));
         addView(hint,new LayoutParams(WRAP,WRAP,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        setOnClickListener(v -> { if(touch && !disposed) next.run(); });
+        setOnClickListener(v -> { if(tapNext && !disposed) step.accept(1); });
         taps=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { return performClick(); }
@@ -53,7 +56,34 @@ final class SlideView extends FrameLayout {
         return v;
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
-        return touch && !disposed && taps.onTouchEvent(event);
+        if(disposed || (!tapNext && !swipeEnabled)) return false;
+        if(swipeEnabled) {
+            switch(event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    swipe.start(event.getX(),event.getY());
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    swipe.cancel();
+                    break;
+                case MotionEvent.ACTION_UP:
+                    int direction=swipe.finish(event.getX(),event.getY());
+                    if(direction!=0) {
+                        // Even a swipe delivered without MOVE must not also trigger a tap.
+                        if(tapNext) {
+                            MotionEvent cancel=MotionEvent.obtain(event);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            taps.onTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                        step.accept(direction);
+                        return true;
+                    }
+                    break;
+            }
+        }
+        if(tapNext) taps.onTouchEvent(event);
+        return true;
     }
     void requestUpdate() {
         main.removeCallbacks(refresh);
@@ -64,11 +94,16 @@ final class SlideView extends FrameLayout {
         if(disposed || slide==null || pending==slide) return;
         pending=slide;
         if(slide.jpeg==null) { message(slide.text); return; }
-        if(touch!=slide.config.tapNext) {
-            touch=slide.config.tapNext;
+        if(tapNext!=slide.config.tapNext || swipeEnabled!=slide.config.swipe) {
+            tapNext=slide.config.tapNext;
+            swipeEnabled=slide.config.swipe;
+            swipe.cancel();
             main.removeCallbacks(hideHint);
-            hint.setVisibility(touch?VISIBLE:GONE);
-            if(touch) main.postDelayed(hideHint,5000);
+            hint.setVisibility(slide.config.touch()?VISIBLE:GONE);
+            if(slide.config.touch()) {
+                hint.setText(texts.get(swipeEnabled?(tapNext?"bothHint":"swipeHint"):"hint"));
+                main.postDelayed(hideHint,5000);
+            }
         }
         decoder.execute(() -> {
             if(slides.current()!=slide) return;
@@ -157,6 +192,7 @@ final class SlideView extends FrameLayout {
     void dispose() {
         if(disposed) return;
         disposed=true;
+        swipe.cancel();
         main.removeCallbacksAndMessages(null);
         decoder.shutdownNow();
         finishFade();
